@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hand Effects</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: #050509;
+      color: white;
+      font-family: Arial, sans-serif;
+      text-align: center;
+      overflow: hidden;
+    }
+
+    #stage {
+      position: relative;
+      width: 100vw;
+      height: 78vh;
+      background: #111;
+      overflow: hidden;
+    }
+
+    video, canvas {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      left: 0;
+      top: 0;
+    }
+
+    #canvas {
+      pointer-events: none;
+    }
+
+    #buttons {
+      height: 22vh;
+      padding: 10px 5px;
+      overflow-y: auto;
+    }
+
+    button {
+      border: 0;
+      border-radius: 20px;
+      padding: 10px 13px;
+      margin: 4px;
+      color: white;
+      background: #272738;
+      font-size: 14px;
+    }
+
+    button:active {
+      background: #ff236c;
+    }
+
+    #start {
+      background: #e91e63;
+      font-size: 17px;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="stage">
+    <video id="video" autoplay playsinline></video>
+    <canvas id="canvas"></canvas>
+  </div>
+
+  <div id="buttons">
+    <button id="start">Start Camera</button><br>
+    <button onclick="mode=1">Blue Neon</button>
+    <button onclick="mode=2">Fire</button>
+    <button onclick="mode=3">Rainbow</button>
+    <button onclick="mode=4">Purple</button>
+    <button onclick="mode=5">Matrix</button>
+    <button onclick="mode=6">Golden</button>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+
+  <script>
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+
+    let mode = 1;
+    let hands = [];
+
+    function color() {
+      if (mode === 1) return ["#008cff", "#b9f5ff"];
+      if (mode === 2) return ["#ff2600", "#ffd000"];
+      if (mode === 3) {
+        const hue = (Date.now() / 8) % 360;
+        return [`hsl(${hue},100%,50%)`, "#ffffff"];
+      }
+      if (mode === 4) return ["#9d00ff", "#ff9cff"];
+      if (mode === 5) return ["#00a52b", "#aaffaa"];
+      return ["#ff9d00", "#fff5a0"];
+    }
+
+    function point(hand, id) {
+      return {
+        x: hand[id].x * canvas.width,
+        y: hand[id].y * canvas.height
+      };
+    }
+
+    function line(a, b, stroke, width = 3) {
+      ctx.save();
+      ctx.shadowBlur = 25;
+      ctx.shadowColor = stroke;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function lightning(a, b, stroke) {
+      const points = [];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const length = Math.hypot(dx, dy);
+
+      if (length < 1) return;
+
+      const px = -dy / length;
+      const py = dx / length;
+
+      for (let i = 0; i <= 16; i++) {
+        const amount = i / 16;
+        let x = a.x + dx * amount;
+        let y = a.y + dy * amount;
+
+        if (i > 0 && i < 16) {
+          const shake = (Math.random() - 0.5) * 35;
+          x += px * shake;
+          y += py * shake;
+        }
+
+        points.push({x, y});
+      }
+
+      for (let i = 0; i < points.length - 1; i++) {
+        line(points[i], points[i + 1], stroke, 2);
+      }
+    }
+
+    function drawEffect() {
+      if (hands.length < 2) return;
+
+      const a = point(hands[0], 0);
+      const b = point(hands[1], 0);
+
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const length = Math.hypot(dx, dy);
+
+      if (length < 100) return;
+
+      const px = -dy / length;
+      const py = dx / length;
+      const width = 65;
+
+      const corners = [
+        [a.x + px * width, a.y + py * width],
+        [b.x + px * width, b.y + py * width],
+        [b.x - px * width, b.y - py * width],
+        [a.x - px * width, a.y - py * width]
+      ];
+
+      const colors = color();
+
+      ctx.save();
+      ctx.globalAlpha = 0.42;
+      ctx.fillStyle = colors[0];
+      ctx.beginPath();
+      ctx.moveTo(corners[0][0], corners[0][1]);
+
+      for (const corner of corners) {
+        ctx.lineTo(corner[0], corner[1]);
+      }
+
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      line(a, b, colors[1], 4);
+
+      for (let i = -4; i <= 4; i++) {
+        const start = {
+          x: a.x + px * width * i / 4,
+          y: a.y + py * width * i / 4
+        };
+
+        const end = {
+          x: b.x + px * width * i / 4,
+          y: b.y + py * width * i / 4
+        };
+
+        line(start, end, colors[1], 1);
+      }
+
+      if (mode !== 1) {
+        lightning(a, b, colors[1]);
+      }
+
+      for (let i = 0; i < 35; i++) {
+        const amount = Math.random();
+        const spread = (Math.random() - 0.5) * width * 2;
+
+        const particle = {
+          x: a.x + dx * amount + px * spread,
+          y: a.y + dy * amount + py * spread
+        };
+
+        ctx.fillStyle = colors[1];
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = colors[1];
+        ctx.beginPath();
+        ctx.arc(particle.x, particle.y, 2 + Math.random() * 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (const handPoint of [a, b]) {
+        ctx.strokeStyle = colors[1];
+        ctx.lineWidth = 3;
+        ctx.shadowBlur = 20;
+        ctx.shadowColor = colors[1];
+
+        for (let r = 15; r <= 35; r += 10) {
+          ctx.beginPath();
+          ctx.arc(handPoint.x, handPoint.y, r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+    }
+
+    const tracker = new Hands({
+      locateFile: file =>
+        `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+
+    tracker.setOptions({
+      maxNumHands: 2,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.7,
+      minTrackingConfidence: 0.7
+    });
+
+    tracker.onResults(results => {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      hands = results.multiHandLandmarks || [];
+      drawEffect();
+    });
+
+    document.getElementById("start").onclick = async () => {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: "user"
+        },
+        audio: false
+      });
+
+      video.srcObject = stream;
+
+      const camera = new Camera(video, {
+        onFrame: async () => {
+          await tracker.send({image: video});
+        },
+        width: 1280,
+        height: 720
+      });
+
+      camera.start();
+      document.getElementById("start").textContent = "Camera Started";
+    };
+  </script>
+</body>
+</html>
