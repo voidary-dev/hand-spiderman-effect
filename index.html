@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hand Energy Effect</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #05070c;
+  font-family: Arial, sans-serif;
+}
+
+#cameraBox {
+  position: relative;
+  width: 100vw;
+  height: 82vh;
+  overflow: hidden;
+  background: #10131b;
+}
+
+video,
+canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+canvas {
+  pointer-events: none;
+}
+
+#controls {
+  height: 18vh;
+  padding: 8px;
+  text-align: center;
+  background: rgba(5, 7, 12, 0.96);
+  overflow-y: auto;
+}
+
+button {
+  border: none;
+  border-radius: 20px;
+  margin: 4px;
+  padding: 10px 13px;
+  color: white;
+  background: #252b3a;
+  font-size: 13px;
+}
+
+button:active {
+  transform: scale(0.95);
+  background: #e62972;
+}
+
+#start {
+  background: #db2468;
+  font-size: 16px;
+  padding: 11px 20px;
+}
+</style>
+</head>
+
+<body>
+
+<div id="cameraBox">
+  <video id="video" autoplay muted playsinline></video>
+  <canvas id="canvas"></canvas>
+</div>
+
+<div id="controls">
+  <button id="start">Start Camera</button>
+  <br>
+  <button onclick="effect = 1">Blue</button>
+  <button onclick="effect = 2">Fire</button>
+  <button onclick="effect = 3">Rainbow</button>
+  <button onclick="effect = 4">Purple</button>
+  <button onclick="effect = 5">Green</button>
+  <button onclick="effect = 6">Gold</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+
+<script>
+const video = document.getElementById("video");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+let effect = 1;
+let detectedHands = [];
+let smoothLeft = null;
+let smoothRight = null;
+let running = false;
+let animationTime = 0;
+
+const particles = [];
+
+function lerp(a, b, amount) {
+  return a + (b - a) * amount;
+}
+
+function smoothPoint(oldPoint, newPoint, amount = 0.2) {
+  if (!oldPoint) return { x: newPoint.x, y: newPoint.y };
+
+  return {
+    x: lerp(oldPoint.x, newPoint.x, amount),
+    y: lerp(oldPoint.y, newPoint.y, amount)
+  };
+}
+
+function getPoint(hand, landmarkNumber) {
+  return {
+    x: hand[landmarkNumber].x * canvas.width,
+    y: hand[landmarkNumber].y * canvas.height
+  };
+}
+
+function getColors() {
+  if (effect === 1) {
+    return {
+      main: "#008cff",
+      bright: "#d8f8ff",
+      glow: "#0066ff"
+    };
+  }
+
+  if (effect === 2) {
+    return {
+      main: "#ff2600",
+      bright: "#ffe600",
+      glow: "#ff5e00"
+    };
+  }
+
+  if (effect === 3) {
+    const hue = (animationTime * 1.5) % 360;
+
+    return {
+      main: `hsl(${hue}, 100%, 50%)`,
+      bright: "#ffffff",
+      glow: `hsl(${hue}, 100%, 50%)`
+    };
+  }
+
+  if (effect === 4) {
+    return {
+      main: "#9d00ff",
+      bright: "#ffc4ff",
+      glow: "#7a00ff"
+    };
+  }
+
+  if (effect === 5) {
+    return {
+      main: "#00a83b",
+      bright: "#baffc9",
+      glow: "#00ff66"
+    };
+  }
+
+  return {
+    main: "#ff9d00",
+    bright: "#fff8b0",
+    glow: "#ffb300"
+  };
+}
+
+function drawGlowLine(start, end, color, width) {
+  ctx.save();
+
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 22;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = "round";
+
+  ctx.beginPath();
+  ctx.moveTo(start.x, start.y);
+  ctx.lineTo(end.x, end.y);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function createParticle(start, direction, perpendicular, bandWidth) {
+  const amount = Math.random();
+
+  const centerX = start.x + direction.x * amount;
+  const centerY = start.y + direction.y * amount;
+
+  const spread = (Math.random() - 0.5) * bandWidth * 2;
+
+  particles.push({
+    x: centerX + perpendicular.x * spread,
+    y: centerY + perpendicular.y * spread,
+    size: Math.random() * 3 + 1,
+    life: 1,
+    speed: Math.random() * 0.025 + 0.01
+  });
+}
+
+function drawParticles(colors) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const particle = particles[i];
+
+    particle.life -= particle.speed;
+    particle.y -= 0.5;
+
+    if (particle.life <= 0) {
+      particles.splice(i, 1);
+      continue;
+    }
+
+    ctx.save();
+    ctx.globalAlpha = particle.life;
+    ctx.fillStyle = colors.bright;
+    ctx.shadowColor = colors.bright;
+    ctx.shadowBlur = 15;
+
+    ctx.beginPath();
+    ctx.arc(
+      particle.x,
+      particle.y,
+      particle.size,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+
+    ctx.restore();
+  }
+}
+
+function drawEnergyBand(first, second) {
+  const colors = getColors();
+
+  const dx = second.x - first.x;
+  const dy = second.y - first.y;
+  const distance = Math.sqrt(dx * dx + dy * dy);
+
+  if (distance < 120) return;
+
+  const direction = {
+    x: dx / distance,
+    y: dy / distance
+  };
+
+  const perpendicular = {
+    x: -direction.y,
+    y: direction.x
+  };
+
+  const bandWidth = Math.min(
+    75,
+    Math.max(48, distance * 0.12)
+  );
+
+  const topLeft = {
+    x: first.x + perpendicular.x * bandWidth,
+    y: first.y + perpendicular.y * bandWidth
+  };
+
+  const topRight = {
+    x: second.x + perpendicular.x * bandWidth,
+    y: second.y + perpendicular.y * bandWidth
+  };
+
+  const bottomRight = {
+    x: second.x - perpendicular.x * bandWidth,
+    y: second.y - perpendicular.y * bandWidth
+  };
+
+  const bottomLeft = {
+    x: first.x - perpendicular.x * bandWidth,
+    y: first.y - perpendicular.y * bandWidth
+  };
+
+  /*
+    Soft outer glow
+  */
+  ctx.save();
+  ctx.globalAlpha = 0.22;
+  ctx.shadowColor = colors.glow;
+  ctx.shadowBlur = 45;
+  ctx.fillStyle = colors.main;
+
+  ctx.beginPath();
+  ctx.moveTo(topLeft.x, topLeft.y);
+  ctx.lineTo(topRight.x, topRight.y);
+  ctx.lineTo(bottomRight.x, bottomRight.y);
+  ctx.lineTo(bottomLeft.x, bottomLeft.y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  /*
+    Transparent gradient inside the band
+  */
+  const gradient = ctx.createLinearGradient(
+    first.x,
+    first.y,
+    second.x,
+    second.y
+  );
+
+  gradient.addColorStop(0, "rgba(255,255,255,0.18)");
+  gradient.addColorStop(0.18, colors.main);
+  gradient.addColorStop(0.5, "rgba(255,255,255,0.30)");
+  gradient.addColorStop(0.82, colors.main);
+  gradient.addColorStop(1, "rgba(255,255,255,0.18)");
+
+  ctx.save();
+  ctx.globalAlpha = 0.42;
+  ctx.fillStyle = gradient;
+
+  ctx.beginPath();
+  ctx.moveTo(topLeft.x, topLeft.y);
+  ctx.lineTo(topRight.x, topRight.y);
+  ctx.lineTo(bottomRight.x, bottomRight.y);
+  ctx.lineTo(bottomLeft.x, bottomLeft.y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  /*
+    Smooth bright edges
+  */
+  drawGlowLine(topLeft, topRight, colors.bright, 2);
+  drawGlowLine(bottomLeft, bottomRight, colors.bright, 2);
+
+  /*
+    Transparent moving scan lines
+  */
+  for (let i = 0; i < 8; i++) {
+    const amount = ((i / 8) + animationTime * 0.002) % 1;
+
+    const lineStart = {
+      x: first.x + direction.x * distance * amount
+          + perpendicular.x * bandWidth,
+      y: first.y + direction.y * distance * amount
+          + perpendicular.y * bandWidth
+    };
+
+    const lineEnd = {
+      x: first.x + direction.x * distance * amount
+          - perpendicular.x * bandWidth,
+      y: first.y + direction.y * distance * amount
+          - perpendicular.y * bandWidth
+    };
+
+    ctx.save();
+    ctx.globalAlpha = 0.28;
+    drawGlowLine(lineStart, lineEnd, colors.bright, 1);
+    ctx.restore();
+  }
+
+  /*
+    Add particles inside the band
+  */
+  if (particles.length < 100) {
+    for (let i = 0; i < 4; i++) {
+      createParticle(
+        first,
+        direction,
+        perpendicular,
+        bandWidth
+      );
+    }
+  }
+
+  drawParticles(colors);
+
+  /*
+    Glowing circles around the hands
+  */
+  for (const point of [first, second]) {
+    ctx.save();
+    ctx.strokeStyle = colors.bright;
+    ctx.shadowColor = colors.glow;
+    ctx.shadowBlur = 25;
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.8;
+
+    for (let radius = 14; radius <= 34; radius += 10) {
+      ctx.beginPath();
+      ctx.arc(
+        point.x,
+        point.y,
+        radius + Math.sin(animationTime * 0.05) * 3,
+        0,
+        Math.PI * 2
+      );
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+}
+
+function render() {
+  animationTime++;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  if (detectedHands.length >= 2) {
+    let handA = getPoint(detectedHands[0], 9);
+    let handB = getPoint(detectedHands[1], 9);
+
+    /*
+      Keep the two hands in left-to-right order.
+      This makes the effect stable while moving.
+    */
+    if (handA.x > handB.x) {
+      const temporary = handA;
+      handA = handB;
+      handB = temporary;
+    }
+
+    smoothLeft = smoothPoint(smoothLeft, handA, 0.18);
+    smoothRight = smoothPoint(smoothRight, handB, 0.18);
+
+    drawEnergyBand(smoothLeft, smoothRight);
+  } else {
+    smoothLeft = null;
+    smoothRight = null;
+    particles.length = 0;
+  }
+
+  requestAnimationFrame(render);
+}
+
+const tracker = new Hands({
+  locateFile: file => {
+    return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+  }
+});
+
+tracker.setOptions({
+  maxNumHands: 2,
+  modelComplexity: 1,
+  minDetectionConfidence: 0.7,
+  minTrackingConfidence: 0.7
+});
+
+tracker.onResults(results => {
+  detectedHands = results.multiHandLandmarks || [];
+
+  if (video.videoWidth > 0) {
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+  }
+});
+
+document.getElementById("start").onclick = async function() {
+  if (running) return;
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: "user",
+        width: { ideal: 1280 },
+        height: { ideal: 720 }
+      },
+      audio: false
+    });
+
+    video.srcObject = stream;
+    await video.play();
+
+    const camera = new Camera(video, {
+      onFrame: async () => {
+        await tracker.send({ image: video });
+      },
+      width: 1280,
+      height: 720
+    });
+
+    camera.start();
+    running = true;
+    this.textContent = "Camera Started";
+  } catch (error) {
+    alert("Camera permission is required.");
+    console.error(error);
+  }
+};
+
+render();
+</script>
+
+</body>
+</html>
